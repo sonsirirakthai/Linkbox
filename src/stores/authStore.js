@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { api } from 'src/boot/axios'
 
-const USERS_KEY = 'linkbox_users'
 const TOKEN_KEY = 'linkbox_token'
 const CURRENT_USER_KEY = 'linkbox_current_user'
 
@@ -20,16 +20,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(token.value && user.value))
 
-  const getUsers = () => {
+  const fetchAllUsers = async () => {
     try {
-      return JSON.parse(localStorage.getItem(USERS_KEY) || '[]')
-    } catch {
-      return []
+      const response = await api.get('/users')
+      return Array.isArray(response.data) ? response.data : []
+    } catch (error) {
+      if (error.response?.status === 404) {
+        return []
+      }
+      throw new Error('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง')
     }
-  }
-
-  const saveUsers = (users) => {
-    localStorage.setItem(USERS_KEY, JSON.stringify(users))
   }
 
   const register = async ({ username, password, displayName }) => {
@@ -41,29 +41,27 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร')
     }
 
-    const users = getUsers()
+    const users = await fetchAllUsers()
     const exists = users.some(
-      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
+      (u) => (u.username || '').toLowerCase() === cleanUsername.toLowerCase()
     )
     if (exists) {
       throw new Error('ชื่อผู้ใช้นี้ถูกใช้งานแล้ว กรุณาใช้ชื่ออื่น')
     }
 
-    const newUser = {
-      id: Date.now().toString(),
+    const response = await api.post('/users', {
       username: cleanUsername,
       displayName: (displayName || cleanUsername).trim(),
       password
-    }
-    users.push(newUser)
-    saveUsers(users)
+    })
 
+    const createdUser = response.data
     const sessionUser = {
-      id: newUser.id,
-      username: newUser.username,
-      displayName: newUser.displayName
+      id: createdUser.id,
+      username: createdUser.username,
+      displayName: createdUser.displayName
     }
-    const newToken = `token_${newUser.id}_${Date.now()}`
+    const newToken = `token_${createdUser.id}_${Date.now()}`
     token.value = newToken
     user.value = sessionUser
     localStorage.setItem(TOKEN_KEY, newToken)
@@ -78,10 +76,10 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน')
     }
 
-    const users = getUsers()
+    const users = await fetchAllUsers()
     const found = users.find(
       (u) =>
-        u.username.toLowerCase() === cleanUsername.toLowerCase() &&
+        (u.username || '').toLowerCase() === cleanUsername.toLowerCase() &&
         u.password === password
     )
 
